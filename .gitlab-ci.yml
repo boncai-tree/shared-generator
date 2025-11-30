@@ -1,0 +1,28 @@
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == 'merge_request_event'
+
+stages:
+  - build-downstream
+  - trigger-downstream
+
+Build Downstream Pipeline:
+  stage: build-downstream
+  image: alpine:latest
+  script:
+    - apk add jsonnet
+    - jsonnet .gitlab/gitlab-ci.jsonnet > downstream.yml
+  artifacts:
+    paths:
+      - downstream.yml
+    expire_in: 2 hours
+
+Trigger Downstream Pipeline:
+  stage: trigger-downstream
+  needs:
+    - Build Downstream Pipeline
+  trigger:
+    include:
+      - artifact: downstream.yml
+        job: Build Downstream Pipeline
+    strategy: depend
