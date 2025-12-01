@@ -156,7 +156,6 @@ TEST_F(GeneratorYieldTest, Lvalue) {
 
   EventSequence expected_events = {
       CopyEvent(2, 20),
-      MoveEvent(20),
       ValueEvent(20),
   };
   EXPECT_EQ(events, expected_events);
@@ -175,7 +174,6 @@ TEST_F(GeneratorYieldTest, ConstLvalue) {
 
   EventSequence expected_events = {
       CopyEvent(3, 30),
-      MoveEvent(30),
       ValueEvent(30),
   };
   EXPECT_EQ(events, expected_events);
@@ -212,7 +210,6 @@ TEST_F(GeneratorYieldTest, ConstXvalue) {
 
   EventSequence expected_events = {
       CopyEvent(5, 50),
-      MoveEvent(50),
       ValueEvent(50),
   };
   EXPECT_EQ(events, expected_events);
