@@ -26,8 +26,8 @@ public:
   };
 
   struct promise_type {
-    T* value_ptr = nullptr;
-    bool should_move = false;
+    std::optional<T> stored_value;
+    T* rvalue_ptr = nullptr;
 
     SharedGenerator get_return_object() {
       auto state_ptr = std::make_shared<SharedState>();
@@ -44,14 +44,14 @@ public:
     }
 
     std::suspend_always yield_value(const T& value) {
-      value_ptr = const_cast<T*>(std::addressof(value));
-      should_move = false;
+      rvalue_ptr = nullptr;
+      stored_value.emplace(value);
       return {};
     }
 
     std::suspend_always yield_value(T&& value) {
-      value_ptr = std::addressof(value);
-      should_move = true;
+      stored_value.reset();
+      rvalue_ptr = std::addressof(value);
       return {};
     }
 
@@ -68,7 +68,9 @@ public:
   SharedGenerator& operator=(const SharedGenerator&) = default;
 
   SharedGenerator(SharedGenerator&& other) noexcept
-      : state_ptr(std::exchange(other.state_ptr, nullptr)) {}
+      : SharedGenerator() {
+    *this = std::move(other);
+  }
 
   SharedGenerator& operator=(SharedGenerator&& other) noexcept {
     if (this != &other) {
@@ -89,15 +91,17 @@ public:
     }
 
     auto& promise = handle.promise();
-    promise.value_ptr = nullptr;
+
+    promise.stored_value.reset();
+    promise.rvalue_ptr = nullptr;
 
     handle.resume();
-    if (promise.value_ptr == nullptr) {
-      return std::nullopt;
-    } else if (promise.should_move) {
-      return std::move(*promise.value_ptr);
+    if (promise.rvalue_ptr != nullptr) {
+      return std::move(*promise.rvalue_ptr);
+    } else if (promise.stored_value.has_value()) {
+      return std::move(promise.stored_value);
     } else {
-      return *promise.value_ptr;
+      return std::nullopt;
     }
   }
 
