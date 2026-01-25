@@ -72,6 +72,7 @@ public:
 
   SharedGenerator& operator=(SharedGenerator&& other) noexcept {
     if (this != &other) {
+      detach();
       handle_ = std::exchange(other.handle_, nullptr);
     }
     return *this;
@@ -104,12 +105,7 @@ public:
   }
 
   ~SharedGenerator() {
-    if (handle_) {
-      auto& promise = handle_.promise();
-      if (--promise.ref_count == 0) {
-        handle_.destroy();
-      }
-    }
+    detach();
   }
 
 private:
@@ -117,6 +113,15 @@ private:
       : handle_(handle) {
     if (handle) {
       ++handle_.promise().ref_count;
+    }
+  }
+
+  void detach() {
+    if (handle_) {
+      auto& promise = handle_.promise();
+      if (--promise.ref_count == 0) {
+        handle_.destroy();
+      }
     }
   }
 
