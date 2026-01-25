@@ -38,7 +38,7 @@ public:
       return {};
     }
 
-    std::suspend_always yield_value(T const& value) {
+    std::suspend_always yield_value(const T& value) {
       variant = std::addressof(value);
       return {};
     }
@@ -52,7 +52,8 @@ public:
 
   SharedGenerator() = default;
 
-  SharedGenerator(const SharedGenerator& other) : SharedGenerator() {
+  SharedGenerator(const SharedGenerator& other)
+      : SharedGenerator() {
     *this = other;
   }
 
@@ -110,13 +111,16 @@ public:
       }
     }
   }
+
 private:
-  explicit SharedGenerator(HandleType handle) : handle_(handle) {
+  explicit SharedGenerator(HandleType handle)
+      : handle_(handle) {
     if (handle) {
       std::lock_guard lock(handle_.promise().mutex);
       ++handle_.promise().ref_count;
     }
   }
+
   HandleType handle_ = nullptr;
 };
 
