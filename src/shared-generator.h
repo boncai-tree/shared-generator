@@ -58,10 +58,7 @@ public:
 
   SharedGenerator& operator=(const SharedGenerator& other) {
     if (this != &other) {
-      handle_ = other.handle_;
-      if (handle_) {
-        ++handle_.promise().ref_count;
-      }
+      *this = SharedGenerator(other.handle_);
     }
     return *this;
   }
@@ -104,8 +101,22 @@ public:
     }
   }
 
+  ~SharedGenerator() {
+    if (handle_) {
+      auto& promise = handle_.promise();
+      std::lock_guard lock(promise.mutex);
+      if (--promise.ref_count == 0) {
+        handle_.destroy();
+      }
+    }
+  }
 private:
-  explicit SharedGenerator(HandleType handle) : handle_(handle) {}
+  explicit SharedGenerator(HandleType handle) : handle_(handle) {
+    if (handle) {
+      std::lock_guard lock(handle_.promise().mutex);
+      ++handle_.promise().ref_count;
+    }
+  }
   HandleType handle_ = nullptr;
 };
 
