@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <coroutine>
 #include <memory>
 #include <mutex>
@@ -19,7 +20,7 @@ public:
   struct PromiseType {
     std::variant<std::monostate, const T*, T*> variant;
     std::mutex mutex;
-    std::size_t ref_count = 0;
+    std::atomic<std::size_t> ref_count = 0;
 
     SharedGenerator get_return_object() {
       return SharedGenerator(HandleType::from_promise(*this));
@@ -105,7 +106,6 @@ public:
   ~SharedGenerator() {
     if (handle_) {
       auto& promise = handle_.promise();
-      std::lock_guard lock(promise.mutex);
       if (--promise.ref_count == 0) {
         handle_.destroy();
       }
@@ -116,7 +116,6 @@ private:
   explicit SharedGenerator(HandleType handle)
       : handle_(handle) {
     if (handle) {
-      std::lock_guard lock(handle_.promise().mutex);
       ++handle_.promise().ref_count;
     }
   }
