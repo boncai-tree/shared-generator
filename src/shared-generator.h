@@ -5,34 +5,24 @@
 #include <mutex>
 #include <optional>
 #include <utility>
+#include <variant>
 
 namespace ct {
 
 template <typename T>
 class SharedGenerator {
 public:
-  struct promise_type;
-  using handle_type = std::coroutine_handle<promise_type>;
+  struct PromiseType;
+  using promise_type = PromiseType;
+  using HandleType = std::coroutine_handle<promise_type>;
 
-  struct SharedState {
-    handle_type handle;
+  struct PromiseType {
+    std::variant<std::monostate, const T*, T*> variant;
     std::mutex mutex;
-
-    ~SharedState() {
-      if (handle) {
-        handle.destroy();
-      }
-    }
-  };
-
-  struct promise_type {
-    T* value_ptr = nullptr;
-    bool should_move = false;
+    std::size_t ref_count = 0;
 
     SharedGenerator get_return_object() {
-      auto state_ptr = std::make_shared<SharedState>();
-      state_ptr->handle = handle_type::from_promise(*this);
-      return SharedGenerator(state_ptr);
+      return SharedGenerator(HandleType::from_promise(*this));
     }
 
     std::suspend_always initial_suspend() noexcept {
@@ -43,15 +33,13 @@ public:
       return {};
     }
 
-    std::suspend_always yield_value(const T& value) {
-      value_ptr = const_cast<T*>(std::addressof(value));
-      should_move = false;
+    std::suspend_always yield_value(T&& value) {
+      variant = std::addressof(value);
       return {};
     }
 
-    std::suspend_always yield_value(T&& value) {
-      value_ptr = std::addressof(value);
-      should_move = true;
+    std::suspend_always yield_value(T const& value) {
+      variant = std::addressof(value);
       return {};
     }
 
@@ -64,8 +52,19 @@ public:
 
   SharedGenerator() = default;
 
-  SharedGenerator(const SharedGenerator&) = default;
-  SharedGenerator& operator=(const SharedGenerator&) = default;
+  SharedGenerator(const SharedGenerator& other) : SharedGenerator() {
+    *this = other;
+  }
+
+  SharedGenerator& operator=(const SharedGenerator& other) {
+    if (this != &other) {
+      handle_ = other.handle_;
+      if (handle_) {
+        ++handle_.promise().ref_count;
+      }
+    }
+    return *this;
+  }
 
   SharedGenerator(SharedGenerator&& other) noexcept
       : SharedGenerator() {
@@ -74,40 +73,40 @@ public:
 
   SharedGenerator& operator=(SharedGenerator&& other) noexcept {
     if (this != &other) {
-      state_ptr = std::exchange(other.state_ptr, nullptr);
+      handle_ = std::exchange(other.handle_, nullptr);
     }
     return *this;
   }
 
   std::optional<T> next() {
-    if (state_ptr == nullptr) {
-      return std::nullopt;
-    }
-    std::lock_guard lock(state_ptr->mutex);
-
-    auto& handle = state_ptr->handle;
-    if (!handle || handle.done()) {
+    if (!handle_) {
       return std::nullopt;
     }
 
-    auto& promise = handle.promise();
-    promise.value_ptr = nullptr;
+    PromiseType& promise = handle_.promise();
+    std::lock_guard lock(promise.mutex);
 
-    handle.resume();
-    if (promise.value_ptr == nullptr) {
+    if (handle_.done()) {
       return std::nullopt;
-    } else if (promise.should_move) {
-      return std::move(*promise.value_ptr);
+    }
+
+    auto& variant = promise.variant;
+    variant = std::monostate();
+
+    handle_.resume();
+
+    if (std::holds_alternative<const T*>(variant)) {
+      return *std::get<const T*>(variant);
+    } else if (std::holds_alternative<T*>(variant)) {
+      return std::move(*std::get<T*>(variant));
     } else {
-      return *promise.value_ptr;
+      return std::nullopt;
     }
   }
 
 private:
-  explicit SharedGenerator(std::shared_ptr<SharedState> ptr)
-      : state_ptr(ptr) {}
-
-  std::shared_ptr<SharedState> state_ptr;
+  explicit SharedGenerator(HandleType handle) : handle_(handle) {}
+  HandleType handle_ = nullptr;
 };
 
 } // namespace ct
